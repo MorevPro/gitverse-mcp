@@ -317,7 +317,7 @@ export const compositeTools: CompositeTool[] = [
   {
     name: 'addPullRequestComment',
     description:
-      'Comment on a pull request. Set is_thread=true to start a thread in its general discussion. Pass inline {path, to, side?} to start a review thread on a line of the diff. Pass reply_to to reply to a general discussion comment.',
+      'Comment on a pull request. Set is_thread=true to start a thread in its general discussion. Pass inline {path, to, side?} to start a review thread on a line of the diff. Pass reply_to to reply to a general discussion comment or in_reply_to to reply in an existing diff thread.',
     readOnly: false,
     schema: z.object({
       ...repoArgs,
@@ -336,10 +336,23 @@ export const compositeTools: CompositeTool[] = [
         .optional()
         .describe('Start an inline review thread on the diff'),
       reply_to: numOpt('Comment id to reply to (general comments only)'),
+      in_reply_to: z.number().int().positive().safe().optional()
+        .describe('Review comment ID to reply to in an existing diff thread. Use without inline, reply_to, or is_thread=true.'),
     }),
     handler: async (client, args) => {
       const inline = args['inline'] as Args | undefined;
       const isThread = args['is_thread'];
+      const inReplyTo = args['in_reply_to'];
+      if (inReplyTo !== undefined) {
+        if (inline || isThread === true || args['reply_to'] !== undefined) {
+          throw new Error('in_reply_to cannot be combined with inline, reply_to, or is_thread=true');
+        }
+        return client.requestRaw({
+          method: 'POST',
+          path: prPath(args, '/comments'),
+          body: { body: args['content'], in_reply_to: inReplyTo },
+        });
+      }
       if (isThread === true && (inline || args['reply_to'] !== undefined)) {
         throw new Error('is_thread starts a new general discussion thread and cannot be combined with inline or reply_to');
       }
