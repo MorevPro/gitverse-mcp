@@ -118,6 +118,43 @@ describe('gitverse MCP server', () => {
     );
   });
 
+  it('replies in an existing diff thread through MCP', async () => {
+    const reply = { id: 202, in_reply_to_id: 201 };
+    const { mcpClient, fetchMock } = await connect(new Map([[/\/pulls\/42\/comments$/, reply]]));
+    const result = await mcpClient.callTool({
+      name: 'addPullRequestComment',
+      arguments: { owner: 'o', repo: 'r', pull_number: 42, content: 'Fixed', in_reply_to: 201 },
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(reply, null, 2) }]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.gitverse.ru/repos/o/r/pulls/42/comments',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ body: 'Fixed', in_reply_to: 201 }),
+      }),
+    );
+  });
+
+  it.each([
+    { inline: { path: 'src/index.ts', to: 8 } },
+    { reply_to: 1 },
+    { is_thread: true },
+  ])('rejects combining a diff reply with %o', async (conflict) => {
+    const { mcpClient, fetchMock } = await connect(new Map());
+    const result = await mcpClient.callTool({
+      name: 'addPullRequestComment',
+      arguments: {
+        owner: 'o', repo: 'r', pull_number: 42, content: 'Fixed', in_reply_to: 201, ...conflict,
+      },
+    });
+
+    expect(result.isError).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('rejects combining a new general thread with a reply', async () => {
     const { mcpClient, fetchMock } = await connect(new Map());
     const result = await mcpClient.callTool({
